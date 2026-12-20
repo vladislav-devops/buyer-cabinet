@@ -21,6 +21,8 @@ RUN npx tsc --noEmit && touch /typecheck.ok
 FROM node:24-alpine AS runtime
 LABEL org.opencontainers.image.source="https://github.com/vladislav-devops/buyer-cabinet"
 ENV NODE_ENV=production
+# исправления безопасности Alpine раньше, чем выйдет новый базовый образ
+RUN apk upgrade --no-cache
 WORKDIR /app
 # зависимость от этапа typecheck: образ не соберётся, если типы не сошлись
 COPY --from=typecheck /typecheck.ok /tmp/typecheck.ok

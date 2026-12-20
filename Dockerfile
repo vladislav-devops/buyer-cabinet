@@ -16,6 +16,11 @@ RUN npm test && npm run build
 # --- 2. раздача: только статика и конфиг nginx, без Node и исходников ---
 FROM nginxinc/nginx-unprivileged:1.29-alpine AS runtime
 LABEL org.opencontainers.image.source="https://github.com/vladislav-devops/buyer-cabinet"
+# Пакеты базового образа обновляем при каждой сборке: исправления безопасности Alpine
+# выходят раньше, чем пересобирается сам образ nginx (так закрыта CVE в brotli-libs).
+USER root
+RUN apk upgrade --no-cache
+USER nginx
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY nginx/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY --from=build /app/dist /usr/share/nginx/html
