@@ -106,3 +106,9 @@ test.describe('мобильная раскладка', () => {
     expect(stepper).toBe(1);
   });
 });
+
+test('скриншот состояния с вопросом', async ({ page }, info) => {
+  await page.goto('./?state=question');
+  await expect(page.locator('#status-title')).toHaveText('Нужен ваш ответ по одной позиции');
+  await page.screenshot({ path: `screenshots/${info.project.name}-question.png`, fullPage: false });
+});
