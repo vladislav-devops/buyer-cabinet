@@ -1,0 +1,273 @@
+name: ci
+
+# Пайплайн:
+#   checks       типы, unit-тесты, audit зависимостей (фронт и API)
+#   integration  docker compose (nginx, API, PostgreSQL) прямо на раннере:
+#                снимок заявки из базы, интеграционные тесты API, e2e Playwright
+#                на компьютере и телефоне, Trivy по образам, на main push в GHCR
+#   pages        фронт собирается со снимком из PostgreSQL и публикуется
+#   deploy       публикация на GitHub Pages и проверка опубликованной страницы
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  NODE_VERSION: 24
+  ORDER_NUMBER: '853933'
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            api/package-lock.json
+
+      - name: Фронт, зависимости
+        run: npm ci
+      - name: Фронт, типы
+        run: npm run typecheck
+      - name: Фронт, unit-тесты и тест готового HTML
+        run: npm test
+
+      - name: API, зависимости
+        run: npm --prefix api ci
+      - name: API, типы
+        run: npm --prefix api run typecheck
+
+      - name: Аудит production-зависимостей
+        run: |
+          npm audit --omit=dev --audit-level=high
+          npm --prefix api audit --omit=dev --audit-level=high
+
+  integration:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write # push образов в GHCR
+      security-events: write # отчёты Trivy во вкладку Security
+    env:
+      WEB_PORT: 8080
+      BASE_URL: http://localhost:8080
+      # пароли только для этого прогона: живут, пока жив раннер
+      POSTGRES_PASSWORD: ci-owner-${{ github.run_id }}-${{ github.run_attempt }}
+      APP_DB_PASSWORD: ci-app-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            api/package-lock.json
+
+      - name: Имена образов
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "IMAGE_PREFIX=ghcr.io/${owner}/buyer-cabinet" >> "$GITHUB_ENV"
+          echo "IMAGE_TAG=sha-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Поднять compose (сборка образов, миграции, healthcheck)
+        run: docker compose up --build --wait --wait-timeout 180
+
+      - name: Состояние сервисов и лог миграций
+        run: |
+          docker compose ps -a
+          docker compose logs migrate --no-log-prefix
+
+      # Снимок берём до тестов: тесты пишут ответы покупателя, в снимок они не должны попасть.
+      - name: Снимок заявки из PostgreSQL через API
+        run: |
+          mkdir -p snapshot
+          curl -fsS "$BASE_URL/api/orders/$ORDER_NUMBER" | jq 'del(.answers)' > snapshot/order.json
+          jq '{number, stage, paymentStatus, processedCount, totalCount, totalKopecks}' snapshot/order.json
+
+      - name: Тестовые зависимости
+        run: |
+          npm ci
+          npm --prefix api ci
+          npx playwright install --with-deps chromium
+
+      - name: Интеграционные тесты API (через nginx, на живой базе)
+        run: npm --prefix api run test:integration
+
+      - name: e2e Playwright, компьютер и телефон
+        run: npx playwright test
+
+      - name: Логи сервисов при ошибке
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Отчёт e2e и скриншоты
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report
+          path: |
+            playwright-report
+            screenshots
+            test-results
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Снимок для Pages
+        uses: actions/upload-artifact@v7
+        with:
+          name: order-snapshot
+          path: snapshot/order.json
+          retention-days: 7
+
+      # Trivy: полный отчёт HIGH и CRITICAL во вкладку Security, сборка падает
+      # только на CRITICAL, для которых уже есть исправленная версия.
+      - name: Папка для отчётов Trivy
+        run: mkdir -p trivy-results
+      - name: Trivy, образ API (отчёт)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE_PREFIX }}-api:${{ env.IMAGE_TAG }}
+          format: sarif
+          output: trivy-results/api.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '0'
+      - name: Trivy, образ web (отчёт)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE_PREFIX }}-web:${{ env.IMAGE_TAG }}
+          format: sarif
+          output: trivy-results/web.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '0'
+          skip-setup-trivy: true
+      - name: Отчёт Trivy во вкладку Security (API)
+        if: github.event_name != 'pull_request'
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-results/api.sarif
+          category: trivy-api
+      - name: Отчёт Trivy во вкладку Security (web)
+        if: github.event_name != 'pull_request'
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-results/web.sarif
+          category: trivy-web
+      - name: Trivy, барьер по CRITICAL
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGE_PREFIX }}-api:${{ env.IMAGE_TAG }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true
+      - name: Trivy, барьер по CRITICAL (web)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGE_PREFIX }}-web:${{ env.IMAGE_TAG }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true
+
+      - name: Вход в GHCR
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push образов в GHCR (тег коммита и latest)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          for svc in api web; do
+            img="$IMAGE_PREFIX-$svc"
+            docker push "$img:$IMAGE_TAG"
+            docker tag "$img:$IMAGE_TAG" "$img:latest"
+            docker push "$img:latest"
+          done
+
+      - name: Остановить compose
+        if: always()
+        run: docker compose down -v
+
+  pages:
+    needs: integration
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: order-snapshot
+          path: snapshot
+      - name: Подставить снимок из базы вместо учебного файла
+        run: |
+          cp snapshot/order.json src/data/order.json
+          git diff --stat -- src/data/order.json || true
+
+      # unit-тесты сверяют итог и суммы строк уже на снимке из базы
+      - name: Тесты и сборка со снимком
+        run: |
+          npm test
+          npm run build
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+      - name: Проверка опубликованной страницы (HTML без JS и PDF)
+        env:
+          URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for i in $(seq 1 12); do
+            html="$(curl -fsS -H 'Cache-Control: no-cache' "$URL" | sed 's/&nbsp;/ /g')" || html=""
+            if grep -q "131 786 ₽" <<<"$html" && grep -q "Заявка № $ORDER_NUMBER" <<<"$html"; then
+              curl -fsS -o /dev/null -w "pdf: %{http_code} %{content_type}\n" "${URL}invoice-demo.pdf"
+              echo "страница опубликована и содержит данные"
+              exit 0
+            fi
+            echo "попытка $i: страница ещё не обновилась"; sleep 10
+          done
+          exit 1

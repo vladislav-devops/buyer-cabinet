@@ -19,6 +19,7 @@ RUN npx tsc --noEmit && touch /typecheck.ok
 
 # --- 3. итоговый образ: Node запускает .ts сам (type stripping), сборки нет ---
 FROM node:24-alpine AS runtime
+LABEL org.opencontainers.image.source="https://github.com/vladislav-devops/buyer-cabinet"
 ENV NODE_ENV=production
 WORKDIR /app
 # зависимость от этапа typecheck: образ не соберётся, если типы не сошлись
