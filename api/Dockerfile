@@ -2,13 +2,13 @@
 # Контекст сборки: корень репозитория (нужны учебный order.json и PDF счёта).
 
 # --- 1. зависимости: только production, без typescript и типов ---
-FROM node:24-alpine AS deps
+FROM node:25-alpine AS deps
 WORKDIR /app
 COPY api/package.json api/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 # --- 2. проверка типов: dev-зависимости живут только в этом слое ---
-FROM node:24-alpine AS typecheck
+FROM node:25-alpine AS typecheck
 WORKDIR /app
 COPY api/package.json api/package-lock.json ./
 RUN npm ci --ignore-scripts
@@ -18,7 +18,7 @@ COPY api/test ./test
 RUN npx tsc --noEmit && touch /typecheck.ok
 
 # --- 3. итоговый образ: Node запускает .ts сам (type stripping), сборки нет ---
-FROM node:24-alpine AS runtime
+FROM node:25-alpine AS runtime
 LABEL org.opencontainers.image.source="https://github.com/vladislav-devops/buyer-cabinet"
 ENV NODE_ENV=production
 # исправления безопасности Alpine раньше, чем выйдет новый базовый образ;
