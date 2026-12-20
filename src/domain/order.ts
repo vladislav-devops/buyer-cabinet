@@ -1,10 +1,8 @@
 import raw from '../data/order.json';
 import type { Order, OrderItem } from './types';
 
+/** Снимок заявки, вшитый в сборку. С него рендерится готовый HTML. */
 export const order = raw as Order;
-
-export const invoiceHref = `./${order.invoice.filename}`;
-export const invoiceDownloadName = `schet-${order.invoice.number}.pdf`;
 
 export function isPriced(item: OrderItem): boolean {
   return item.status === 'matched' && item.lineTotalKopecks !== null;

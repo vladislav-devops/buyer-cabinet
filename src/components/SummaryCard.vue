@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { formatKopecks, pluralize } from '../domain/money';
-import { order, pricedCount, pricedTotalKopecks } from '../domain/order';
+import { pricedCount, pricedTotalKopecks } from '../domain/order';
+import { orderState } from '../domain/store';
 import type { Scenario } from '../domain/scenarios';
 import InvoiceButton from './InvoiceButton.vue';
 
 const props = defineProps<{ scenario: Scenario }>();
 
-const items = order.items;
+const items = computed(() => orderState.value.items);
+const invoice = computed(() => orderState.value.invoice);
 const queued = computed(() => props.scenario.items === 'queued');
-const priced = computed(() => (queued.value ? 0 : pricedCount(items)));
-const total = computed(() => (queued.value ? 0 : pricedTotalKopecks(items)));
-const unpriced = computed(() => (queued.value ? items : items.filter((i) => i.status !== 'matched')));
-const percent = computed(() => Math.round((priced.value / items.length) * 100));
+const priced = computed(() => (queued.value ? 0 : pricedCount(items.value)));
+const total = computed(() => (queued.value ? 0 : pricedTotalKopecks(items.value)));
+const unpriced = computed(() => (queued.value ? items.value : items.value.filter((i) => i.status !== 'matched')));
+const percent = computed(() => Math.round((priced.value / items.value.length) * 100));
 
 const label = computed(() =>
   queued.value ? 'Сумма заявки' : props.scenario.invoiceReady ? 'Сумма по счёту' : 'Предварительная сумма',
@@ -46,11 +48,11 @@ const unpricedNames = computed(() => unpriced.value.map((i) => `${i.clientName},
     </div>
 
     <div class="summary__invoice">
-      <template v-if="scenario.invoiceReady">
+      <template v-if="scenario.invoiceReady && invoice">
         <div class="file">
           <span class="file__icon" aria-hidden="true">PDF</span>
           <span>
-            <span class="file__name">Счёт {{ order.invoice.number }}</span>
+            <span class="file__name">Счёт {{ invoice.number }}</span>
             <span class="file__meta">
               {{ priced }} {{ pluralize(priced, ['позиция', 'позиции', 'позиций']) }} на {{ formatKopecks(total) }}
             </span>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { order } from '../domain/order';
+import { computed } from 'vue';
+import { orderState } from '../domain/store';
 
-const p = order.payer;
+const p = computed(() => orderState.value.payer);
 </script>
 
 <template>
@@ -14,7 +15,7 @@ const p = order.payer;
       </div>
       <div>
         <dt>ИНН / КПП</dt>
-        <dd class="mono">{{ p.inn }} / {{ p.kpp }}</dd>
+        <dd class="mono">{{ p.inn }}<template v-if="p.kpp"> / {{ p.kpp }}</template></dd>
       </div>
       <div>
         <dt>Адрес</dt>

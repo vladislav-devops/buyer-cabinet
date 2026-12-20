@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import { order } from './domain/order';
+import { dataSource, loadOrderFromApi, orderState as order } from './domain/store';
 import { DEFAULT_SCENARIO, findScenario, type ScenarioId } from './domain/scenarios';
 import DemoBar from './components/DemoBar.vue';
 import StatusPanel from './components/StatusPanel.vue';
@@ -16,6 +16,7 @@ const scenarioId = ref<ScenarioId>(DEFAULT_SCENARIO);
 const scenario = computed(() => findScenario(scenarioId.value));
 
 onMounted(() => {
+  void loadOrderFromApi();
   scenarioId.value = findScenario(new URLSearchParams(window.location.search).get('state')).id;
 
   // Состояние пишем в адрес, чтобы можно было дать ссылку на конкретный экран.
@@ -32,7 +33,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <DemoBar v-model="scenarioId" />
+  <DemoBar v-model="scenarioId" :source="dataSource" />
 
   <header class="topbar">
     <div class="topbar__inner">

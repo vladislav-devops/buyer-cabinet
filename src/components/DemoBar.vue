@@ -1,8 +1,16 @@
 <script setup lang="ts">
 import { SCENARIOS, type ScenarioId } from '../domain/scenarios';
+import type { DataSource } from '../domain/store';
 
 // Панель только для демонстрации прототипа: в настоящем кабинете статус приходит с сервера.
 const current = defineModel<ScenarioId>({ required: true });
+defineProps<{ source: DataSource }>();
+
+const SOURCE_TEXT: Record<DataSource, string> = {
+  snapshot: 'Данные: снимок из сборки',
+  api: 'Данные: API и PostgreSQL',
+  'api-error': 'API недоступен, показан снимок',
+};
 </script>
 
 <template>
@@ -23,6 +31,7 @@ const current = defineModel<ScenarioId>({ required: true });
           {{ s.demoLabel }}
         </button>
       </div>
+      <span :class="['demobar__source', `demobar__source--${source}`]" data-testid="data-source">{{ SOURCE_TEXT[source] }}</span>
     </div>
   </div>
 </template>

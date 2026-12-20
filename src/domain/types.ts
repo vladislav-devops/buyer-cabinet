@@ -19,11 +19,11 @@ export interface OrderItem {
 export interface Payer {
   name: string;
   inn: string;
-  kpp: string;
-  address: string;
-  email: string;
+  kpp: string | null;
+  address: string | null;
+  email: string | null;
   isFictional: boolean;
-  note: string;
+  note: string | null;
 }
 
 export interface Invoice {
@@ -31,18 +31,28 @@ export interface Invoice {
   filename: string;
   url: string;
   isTraining: boolean;
-  note: string;
+  note: string | null;
+}
+
+export interface BuyerAnswer {
+  itemId: number;
+  choice: string;
+  createdAt: string;
 }
 
 export interface Order {
   number: string;
+  /** Этап обработки. Есть в ответе API, в учебном JSON отсутствует. */
+  stage?: string;
   paymentStatus: string;
   processedCount: number;
   totalCount: number;
   currency: string;
   totalKopecks: number;
   payer: Payer;
-  invoice: Invoice;
+  invoice: Invoice | null;
   items: OrderItem[];
-  processingNote: string;
+  processingNote: string | null;
+  /** Ответы покупателя. Приходят только из API. */
+  answers?: BuyerAnswer[];
 }

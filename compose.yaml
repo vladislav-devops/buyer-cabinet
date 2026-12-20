@@ -1,0 +1,80 @@
+# Полная версия: nginx (фронт) -> API на Node -> PostgreSQL.
+# Запуск: docker compose up --build --wait   и открыть http://localhost:8080
+# Пароли берутся из .env (см. .env.example). Значения по умолчанию только для локального запуска.
+
+name: buyer-cabinet
+
+x-db-owner-url: &db-owner-url postgres://cabinet_owner:${POSTGRES_PASSWORD:-local-owner-password}@db:5432/cabinet
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: cabinet
+      POSTGRES_USER: cabinet_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-owner-password}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cabinet_owner -d cabinet"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [backend]
+    restart: unless-stopped
+    # порт базы наружу не публикуется: к ней ходят только migrate и api
+
+  # Одноразовый шаг: миграции, роль приложения, учебные данные. Работает под владельцем схемы.
+  migrate:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    image: ${IMAGE_PREFIX:-buyer-cabinet}-api:${IMAGE_TAG:-local}
+    command: ["node", "src/migrate.ts"]
+    environment:
+      MIGRATE_DATABASE_URL: *db-owner-url
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-local-app-password}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [backend]
+    restart: "no"
+
+  # API ходит в базу под ролью cabinet_app: только чтение и запись ответов покупателя.
+  api:
+    image: ${IMAGE_PREFIX:-buyer-cabinet}-api:${IMAGE_TAG:-local}
+    environment:
+      DATABASE_URL: postgres://cabinet_app:${APP_DB_PASSWORD:-local-app-password}@db:5432/cabinet
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend, frontend]
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${IMAGE_PREFIX:-buyer-cabinet}-web:${IMAGE_TAG:-local}
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    tmpfs: [/tmp, /var/cache/nginx]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [frontend]
+    restart: unless-stopped
+
+networks:
+  frontend: {}
+  backend: {}
+
+volumes:
+  db-data: {}

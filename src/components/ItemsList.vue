@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { formatKopecks, pluralize } from '../domain/money';
-import { formatEta, order, pricedCount, pricedTotalKopecks } from '../domain/order';
+import { formatEta, pricedCount, pricedTotalKopecks } from '../domain/order';
+import { orderState } from '../domain/store';
 import type { Scenario } from '../domain/scenarios';
 import type { OrderItem } from '../domain/types';
 
@@ -23,11 +24,11 @@ function rowState(item: OrderItem): RowState {
   return 'searching';
 }
 
-const items = order.items;
+const items = computed(() => orderState.value.items);
 const queued = computed(() => props.scenario.items === 'queued');
-const priced = computed(() => (queued.value ? 0 : pricedCount(items)));
-const unpriced = computed(() => items.length - priced.value);
-const rows = computed(() => items.map((item) => ({ item, state: rowState(item) })));
+const priced = computed(() => (queued.value ? 0 : pricedCount(items.value)));
+const unpriced = computed(() => items.value.length - priced.value);
+const rows = computed(() => items.value.map((item) => ({ item, state: rowState(item) })));
 </script>
 
 <template>
