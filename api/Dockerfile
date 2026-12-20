@@ -21,8 +21,13 @@ RUN npx tsc --noEmit && touch /typecheck.ok
 FROM node:24-alpine AS runtime
 LABEL org.opencontainers.image.source="https://github.com/vladislav-devops/buyer-cabinet"
 ENV NODE_ENV=production
-# исправления безопасности Alpine раньше, чем выйдет новый базовый образ
-RUN apk upgrade --no-cache
+# исправления безопасности Alpine раньше, чем выйдет новый базовый образ;
+# npm, npx, corepack и yarn в работающем сервисе не нужны, а их зависимости (tar, glob)
+# дают HIGH-уязвимости в отчёте Trivy, поэтому убираем их из итогового образа
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 WORKDIR /app
 # зависимость от этапа typecheck: образ не соберётся, если типы не сошлись
 COPY --from=typecheck /typecheck.ok /tmp/typecheck.ok
