@@ -1,18 +1,29 @@
 version: 2
+# Мажорные версии (новый Vite, нечетный Node без LTS) обновляются вручную и осознанно:
+# Dependabot предлагает только минорные обновления и патчи.
 updates:
   - package-ecosystem: npm
     directory: /
     schedule: { interval: weekly }
     groups:
       frontend: { patterns: ['*'] }
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
   - package-ecosystem: npm
     directory: /api
     schedule: { interval: weekly }
     groups:
       api: { patterns: ['*'] }
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
   - package-ecosystem: docker
     directories: [/, /api]
     schedule: { interval: weekly }
+    ignore:
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
   - package-ecosystem: docker-compose
     directory: /
     schedule: { interval: weekly }
