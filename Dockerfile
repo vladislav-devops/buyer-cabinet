@@ -14,7 +14,7 @@ ENV VITE_DATA_SOURCE=api
 RUN npm test && npm run build
 
 # --- 2. раздача: только статика и конфиг nginx, без Node и исходников ---
-FROM nginxinc/nginx-unprivileged:1.29-alpine AS runtime
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS runtime
 LABEL org.opencontainers.image.source="https://github.com/vladislav-devops/buyer-cabinet"
 # Пакеты базового образа обновляем при каждой сборке: исправления безопасности Alpine
 # выходят раньше, чем пересобирается сам образ nginx (так закрыта CVE в brotli-libs).
