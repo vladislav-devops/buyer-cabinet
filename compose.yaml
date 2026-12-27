@@ -8,7 +8,7 @@ x-db-owner-url: &db-owner-url postgres://cabinet_owner:${POSTGRES_PASSWORD:-loca
 
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_DB: cabinet
       POSTGRES_USER: cabinet_owner
